@@ -1,3 +1,4 @@
+
 import { ref } from 'vue'
 import type { WifiNetwork } from './useWifiScanner'
 
@@ -26,74 +27,130 @@ interface GraphEdge {
   strength: number
 }
 
+const MAX_DISTANCE = 30
+const MAX_VISUAL_RADIUS = 200
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function normalizeRSSI(rssi: number) {
+  return clamp((rssi + 100) / 70, 0, 1)
+}
+
+function scaleDistance(distance: number) {
+  const safeDistance = Math.max(0, distance)
+
+  return (
+    Math.log1p(Math.min(safeDistance, MAX_DISTANCE)) /
+    Math.log1p(MAX_DISTANCE)
+  ) * MAX_VISUAL_RADIUS
+}
+
 export function useThreeGraph() {
   const nodes = ref<GraphNode[]>([])
   const edges = ref<GraphEdge[]>([])
+
   const selectedNode = ref<GraphNode | null>(null)
   const hoveredNode = ref<GraphNode | null>(null)
 
   function updateGraph(networks: WifiNetwork[]) {
-    // Create device node (center)
+    const previousNodes = new Map(
+      nodes.value.map(node => [node.id, node])
+    )
+
     const deviceNode: GraphNode = {
       id: 'device',
-      x: 0, y: 0, z: 0,
-      vx: 0, vy: 0, vz: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
       radius: 12,
       color: '#00f5ff',
       label: 'Your Device',
       signal: 0,
       distance: 0,
       connected: true,
-      targetX: 0, targetY: 0, targetZ: 0,
+      targetX: 0,
+      targetY: 0,
+      targetZ: 0,
     }
 
-    // Create network nodes positioned by distance and angle
     const networkNodes: GraphNode[] = networks.map((net, i) => {
-      const angle = (i / networks.length) * Math.PI * 2
-      const dist = Math.min(net.distance * 8, 200) // Scale for visualization
-      const elevation = (Math.random() - 0.5) * 60
+      const previous = previousNodes.get(net.bssid)
+
+      const angle =
+        (i / Math.max(networks.length, 1)) * Math.PI * 2
+
+      // Stable elevation based on node index
+      const elevation = Math.sin(angle * 2) * 35
+
+      // Estimated distance from the upstream algorithm
+      const distance = Math.max(0, net.distance)
+
+      const visualDistance = scaleDistance(distance)
+
+      const targetX = Math.cos(angle) * visualDistance
+      const targetY = elevation
+      const targetZ = Math.sin(angle) * visualDistance
+
+      const signalQuality = normalizeRSSI(net.signal)
 
       return {
         id: net.bssid,
-        x: Math.cos(angle) * dist,
-        y: elevation,
-        z: Math.sin(angle) * dist,
-        vx: 0, vy: 0, vz: 0,
-        radius: 6 + (net.signal + 100) / 10,
-        color: net.color,
+        x: previous?.x ?? targetX,
+        y: previous?.y ?? targetY,
+        z: previous?.z ?? targetZ,
+
+        vx: previous?.vx ?? 0,
+        vy: previous?.vy ?? 0,
+        vz: previous?.vz ?? 0,
+
+        radius: 5 + signalQuality * 7,
+        color: net.color || '#64748b',
         label: net.ssid || 'Hidden',
+
         signal: net.signal,
-        distance: net.distance,
+        distance,
         connected: net.connected,
-        targetX: Math.cos(angle) * dist,
-        targetY: elevation,
-        targetZ: Math.sin(angle) * dist,
+
+        targetX,
+        targetY,
+        targetZ,
       }
     })
 
     nodes.value = [deviceNode, ...networkNodes]
 
-    // Create edges for connected networks
-    const newEdges: GraphEdge[] = []
-    networks.forEach(net => {
-      if (net.connected) {
-        newEdges.push({
-          source: 'device',
-          target: net.bssid,
-          strength: (net.signal + 100) / 100,
-        })
-      }
-    })
+    edges.value = networks
+      .filter(net => net.connected)
+      .map(net => ({
+        source: 'device',
+        target: net.bssid,
+        strength: normalizeRSSI(net.signal),
+      }))
 
-    edges.value = newEdges
+    // Refresh selected and hovered references after updates
+    selectedNode.value = nodes.value.find(
+      n => n.id === selectedNode.value?.id
+    ) ?? null
+
+    hoveredNode.value = nodes.value.find(
+      n => n.id === hoveredNode.value?.id
+    ) ?? null
   }
 
   function selectNode(nodeId: string) {
-    selectedNode.value = nodes.value.find(n => n.id === nodeId) || null
+    selectedNode.value =
+      nodes.value.find(n => n.id === nodeId) ?? null
   }
 
   function hoverNode(nodeId: string | null) {
-    hoveredNode.value = nodeId ? (nodes.value.find(n => n.id === nodeId) || null) : null
+    hoveredNode.value = nodeId
+      ? nodes.value.find(n => n.id === nodeId) ?? null
+      : null
   }
 
   return {

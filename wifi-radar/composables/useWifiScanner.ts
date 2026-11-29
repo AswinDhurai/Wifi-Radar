@@ -1,14 +1,16 @@
+
 import { ref, computed } from 'vue'
+import type { Ref } from 'vue'
 
 export interface WifiNetwork {
   id: string
   ssid: string
   bssid: string
-  signal: number       // dBm
-  frequency: number    // MHz
+  signal: number
+  frequency: number
   channel: number
   security: string
-  distance: number     // meters
+  distance: number
   band: '2.4GHz' | '5GHz' | '6GHz'
   connected: boolean
   lastSeen: number
@@ -21,65 +23,159 @@ export interface ScanResult {
   deviceName: string
 }
 
-const networks = ref<WifiNetwork[]>([])
-const isScanning = ref(false)
-const lastScan = ref<number>(0)
-const error = ref<string | null>(null)
-const scanCount = ref(0)
+type Environment = 'indoor' | 'outdoor'
 
-// FSPL-based distance estimation (same approach as DEDSEC_WI-FIDAR)
-// d = 10^((27.55 - 20*log10(freq_MHz) + abs(signal_dBm)) / 20)
-function rssiToDistance(rssi: number, frequency: number): number {
-  const exp = (27.55 - (20 * Math.log10(frequency)) + Math.abs(rssi)) / 20
-  const distance = Math.pow(10, exp)
-  return Math.round(distance * 100) / 100
+interface Calibration {
+  A: number
+  n: number
 }
 
-function getFrequencyBand(freq: number): '2.4GHz' | '5GHz' | '6GHz' {
-  if (freq < 3000) return '2.4GHz'
-  if (freq < 6000) return '5GHz'
+interface ScannerOptions {
+  environment?: Environment
+  smoothingAlpha?: number
+}
+
+// IMPORTANT:
+// These are initial placeholders.
+// Replace A with measured 1-meter RSSI for each band/device.
+// Tune n using your calibration dataset.
+
+const CALIBRATION: Record<
+  Environment,
+  Record<WifiNetwork['band'], Calibration>
+> = {
+  indoor: {
+    '2.4GHz': { A: -40, n: 2.2 },
+    '5GHz':   { A: -42, n: 2.4 },
+    '6GHz':   { A: -43, n: 2.5 }
+  },
+
+  outdoor: {
+    '2.4GHz': { A: -40, n: 2.0 },
+    '5GHz':   { A: -42, n: 2.0 },
+    '6GHz':   { A: -43, n: 2.0 }
+  }
+}
+
+const MIN_RSSI = -100
+const MAX_RSSI = -10
+
+function isValidMeasurement(
+  rssi: number,
+  frequency: number
+): boolean {
+  return (
+    Number.isFinite(rssi) &&
+    Number.isFinite(frequency) &&
+    rssi >= MIN_RSSI &&
+    rssi <= MAX_RSSI &&
+    frequency > 0
+  )
+}
+
+function getFrequencyBand(
+  frequency: number
+): WifiNetwork['band'] {
+  if (frequency < 3000) return '2.4GHz'
+  if (frequency < 5925) return '5GHz'
   return '6GHz'
 }
 
-function getSignalColor(signal: number): string {
-  if (signal >= -50) return '#00ff88'       // Excellent - green
-  if (signal >= -60) return '#00f5ff'       // Good - cyan
-  if (signal >= -70) return '#0088ff'       // Fair - blue
-  if (signal >= -80) return '#ff6600'       // Weak - orange
-  return '#ff3366'                           // Very weak - red
+// Calibrated Log-Distance Path Loss Model
+export function rssiToDistance(
+  rssi: number,
+  frequency: number,
+  environment: Environment = 'indoor'
+): number {
+  if (!isValidMeasurement(rssi, frequency)) {
+    return NaN
+  }
+
+  const band = getFrequencyBand(frequency)
+  const { A, n } = CALIBRATION[environment][band]
+
+  const distance = Math.pow(
+    10,
+    (A - rssi) / (10 * n)
+  )
+
+  return Math.round(distance * 100) / 100
 }
 
-function getSignalQuality(signal: number): number {
+// Exponential Moving Average
+function smoothRSSI(
+  current: number,
+  previous: number | undefined,
+  alpha: number
+): number {
+  if (previous === undefined) return current
+
+  return alpha * current + (1 - alpha) * previous
+}
+
+function getSignalColor(signal: number): string {
+  if (signal >= -50) return '#00ff88'
+  if (signal >= -60) return '#00f5ff'
+  if (signal >= -70) return '#0088ff'
+  if (signal >= -80) return '#ff6600'
+  return '#ff3366'
+}
+
+function getSignalQuality(signal: number | null): number {
+  if (signal === null || !Number.isFinite(signal)) return 0
   return Math.min(100, Math.max(0, 2 * (signal + 100)))
 }
 
 export function useWifiScanner() {
-  const sortedNetworks = computed(() => {
-    return [...networks.value].sort((a, b) => b.signal - a.signal)
-  })
+  const networks = ref<WifiNetwork[]>([])
+  const isScanning = ref(false)
+  const lastScan = ref(0)
+  const scanCount = ref(0)
+  const error = ref<string | null>(null)
 
-  const connectedNetwork = computed(() => {
-    return networks.value.find(n => n.connected)
-  })
+  const environment = ref<'indoor' | 'outdoor'>('indoor')
+
+  const sortedNetworks = computed(() =>
+    [...networks.value].sort((a, b) => {
+      // Strongest signal first.
+      return (b.signal ?? -120) - (a.signal ?? -120)
+    })
+  )
+
+  const connectedNetwork = computed(() =>
+    networks.value.find(n => n.connected) ?? null
+  )
 
   const networkStats = computed(() => {
     const nets = networks.value
-    if (nets.length === 0) return { total: 0, avgSignal: 0, nearest: 0, farthest: 0, bands: {} as Record<string, number> }
 
-    const signals = nets.map(n => n.signal)
-    const distances = nets.map(n => n.distance)
+    const validDistances = nets
+      .map(n => n.distance)
+      .filter((d): d is number => d !== null)
 
-    const bands: Record<string, number> = {}
-    nets.forEach(n => {
-      bands[n.band] = (bands[n.band] || 0) + 1
-    })
+    const validSignals = nets
+      .map(n => n.signal)
+      .filter((s): s is number => s !== null && Number.isFinite(s))
+
+    const avgSignal = validSignals.length
+      ? Math.round(
+          validSignals.reduce((sum, s) => sum + s, 0) / validSignals.length
+        )
+      : null
 
     return {
       total: nets.length,
-      avgSignal: Math.round(signals.reduce((a, b) => a + b, 0) / signals.length),
-      nearest: Math.min(...distances),
-      farthest: Math.max(...distances),
-      bands,
+      estimated: validDistances.length,
+      unavailable: nets.length - validDistances.length,
+      avgSignal,
+
+      nearest: validDistances.length
+        ? Math.min(...validDistances)
+        : null,
+
+      farthest: validDistances.length
+        ? Math.max(...validDistances)
+        : null
     }
   })
 
@@ -90,21 +186,23 @@ export function useWifiScanner() {
     error.value = null
 
     try {
-      const response = await $fetch<ScanResult>('/api/wifi/scan')
+      const result = await $fetch<ScanResult>(
+        '/api/wifi/scan',
+        {
+          query: {
+            environment: environment.value
+          }
+        }
+      )
 
-      networks.value = response.networks.map((net: any) => ({
-        ...net,
-        distance: rssiToDistance(net.signal, net.frequency),
-        band: getFrequencyBand(net.frequency),
-        color: getSignalColor(net.signal),
-        lastSeen: Date.now(),
-      }))
-
-      lastScan.value = Date.now()
+      networks.value = result.networks
+      lastScan.value = result.timestamp
       scanCount.value++
-    } catch (e: any) {
-      error.value = e.message || 'Failed to scan networks'
-      console.error('Scan error:', e)
+
+    } catch (e: unknown) {
+      error.value = e instanceof Error
+        ? e.message
+        : 'Wi-Fi scan failed'
     } finally {
       isScanning.value = false
     }
@@ -119,9 +217,8 @@ export function useWifiScanner() {
     lastScan,
     scanCount,
     error,
+    environment,
     scan,
-    rssiToDistance,
-    getSignalColor,
-    getSignalQuality,
+    getSignalQuality
   }
 }
