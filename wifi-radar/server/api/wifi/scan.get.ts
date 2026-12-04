@@ -9,6 +9,8 @@ import { scanWindows } from
 
 import { RSSIFilter } from
   '~/server/services/wifi/rssiFilter'
+import { recordSignalHistory } from
+  '~/server/services/wifi/signalHistory'
 
 import type { WifiNetwork } from '~/types/wifi'
 
@@ -50,6 +52,15 @@ export default defineEventHandler(async (event) => {
         normalized,
         environment
       )
+
+      const id = `${net.bssid}:${net.frequency}`
+      recordSignalHistory(id, {
+        timestamp: net.timestamp,
+        rawRssi: net.rawSignal,
+        filteredRssi: filteredSignal,
+        distance: estimation.distance,
+        frequency: net.frequency
+      })
 
       const quality = net.signalUnit === 'dBm'
         ? Math.max(0, Math.min(
@@ -104,9 +115,7 @@ export default defineEventHandler(async (event) => {
 })
 
 function getSignalColor(signal: number) {
-  if (signal >= -50) return '#00ff88'
-  if (signal >= -60) return '#00f5ff'
-  if (signal >= -70) return '#0088ff'
-  if (signal >= -80) return '#ff6600'
-  return '#ff3366'
+  if (signal >= -60) return '#10B981'
+  if (signal >= -75) return '#F59E0B'
+  return '#EF4444'
 }
