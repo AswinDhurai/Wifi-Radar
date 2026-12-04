@@ -54,5 +54,6 @@ Open `http://localhost:3000` in your browser.
 
 ## Limitations
 
-- A single Windows Wi-Fi adapter measures scalar RSSI only—it cannot determine physical direction or 3D coordinates, so the radar angle is arbitrary.
-- Arbitrary routers have unknown transmit power; calibrate against a known AP for accurate physical distances.
+- **Cloud / Vercel Demo Mode**: Web browsers and cloud servers (such as Vercel on Linux) cannot access your local Windows Wi-Fi adapter (`wlanapi.dll` / `netsh`). When deployed to the cloud, the app automatically switches to **Cloud Demo Mode** with simulated Wi-Fi networks; run locally on Windows (`npm run dev`) for live hardware scanning.
+- **Single-Adapter Radial Estimation**: A single Windows Wi-Fi adapter measures scalar RSSI only—it cannot determine physical direction or 3D coordinates, so the radar angle is arbitrary.
+- **Unknown Router Transmit Power**: Arbitrary routers have unknown transmit power; calibrate against a known AP for accurate physical distances.
