@@ -68,7 +68,7 @@ export function useThreeGraph() {
       vy: 0,
       vz: 0,
       radius: 12,
-      color: '#00f5ff',
+      color: '#06B6D4',
       label: 'Your Device',
       signal: 0,
       distance: 0,
@@ -84,8 +84,8 @@ export function useThreeGraph() {
       const angle =
         (i / Math.max(networks.length, 1)) * Math.PI * 2
 
-      // Stable elevation based on node index
-      const elevation = Math.sin(angle * 2) * 35
+      // Honest 2D/polar radial layout (single receiver cannot measure elevation)
+      const elevation = 0
 
       // Estimated distance from the upstream algorithm
       const distance = Math.max(0, net.distance)
@@ -109,7 +109,13 @@ export function useThreeGraph() {
         vz: previous?.vz ?? 0,
 
         radius: 5 + signalQuality * 7,
-        color: net.color || '#64748b',
+        color: net.signal !== null
+          ? net.signal >= -60
+            ? '#10B981'
+            : net.signal >= -75
+              ? '#F59E0B'
+              : '#EF4444'
+          : '#6B7280',
         label: net.ssid || 'Hidden',
 
         signal: net.signal,

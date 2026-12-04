@@ -1,55 +1,72 @@
 <template>
-  <div ref="containerRef" class="w-full h-full relative bg-void-950/50">
+  <div ref="containerRef" class="w-full h-full relative bg-[#0B0F17]">
     <canvas ref="canvasRef" class="w-full h-full" />
 
     <!-- Radar overlay elements -->
     <div class="absolute inset-0 pointer-events-none">
       <!-- Center crosshair -->
       <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-        <div class="w-4 h-px bg-neon-cyan/20" />
-        <div class="h-4 w-px bg-neon-cyan/20 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
+        <div class="w-4 h-px bg-[#06B6D4]/30" />
+        <div class="h-4 w-px bg-[#06B6D4]/30 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
       </div>
 
       <!-- Scanning overlay -->
       <div v-if="isScanning" class="scanning-line" />
 
-      <!-- Corner decorations -->
-      <div class="absolute top-3 left-3 w-6 h-6 border-t border-l border-neon-cyan/20" />
-      <div class="absolute top-3 right-3 w-6 h-6 border-t border-r border-neon-cyan/20" />
-      <div class="absolute bottom-3 left-3 w-6 h-6 border-b border-l border-neon-cyan/20" />
-      <div class="absolute bottom-3 right-3 w-6 h-6 border-b border-r border-neon-cyan/20" />
-
       <!-- Distance rings legend -->
-      <div class="absolute bottom-4 right-4 text-xs font-mono text-white/20 space-y-1">
+      <div class="absolute bottom-4 right-4 bg-[#111827]/90 border border-[#1F2937] rounded-lg px-3 py-2 text-xs font-mono text-[#9CA3AF] space-y-1.5">
         <div class="flex items-center gap-2">
-          <div class="w-3 h-3 rounded-full border border-neon-cyan/30" />
-          <span>10m</span>
+          <div class="w-2.5 h-2.5 rounded-full bg-[#10B981]" />
+          <span>&ge; -60 dBm (Strong)</span>
         </div>
         <div class="flex items-center gap-2">
-          <div class="w-3 h-3 rounded-full border border-neon-blue/30" />
-          <span>25m</span>
+          <div class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
+          <span>-61 to -75 dBm</span>
         </div>
         <div class="flex items-center gap-2">
-          <div class="w-3 h-3 rounded-full border border-neon-purple/30" />
-          <span>50m+</span>
+          <div class="w-2.5 h-2.5 rounded-full bg-[#EF4444]" />
+          <span>&lt; -75 dBm (Weak)</span>
         </div>
       </div>
 
       <!-- Controls hint -->
-      <div class="absolute top-4 left-4 text-[10px] font-mono text-white/15">
-        <div>Drag to rotate · Scroll to zoom</div>
-        <div>Click node for details</div>
+      <div class="absolute top-4 left-4 bg-[#111827]/90 border border-[#1F2937] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-[#9CA3AF]">
+        <div>Radial distance view (angle is arbitrary)</div>
+        <div class="text-[#6B7280]">Drag to orbit · Scroll to zoom · Click node</div>
+      </div>
+
+      <!-- Auto-Orbit Switch -->
+      <button
+        @click="toggleAutoOrbit"
+        class="pointer-events-auto absolute top-4 right-4 inline-flex items-center gap-2 bg-[#111827]/90 border border-[#1F2937] hover:border-[#374151] rounded-lg px-3 py-1.5 text-[11px] font-mono transition-colors"
+        :class="autoOrbit ? 'text-[#06B6D4] border-[#06B6D4]/50' : 'text-[#9CA3AF]'"
+      >
+        <span class="w-2 h-2 rounded-full" :class="autoOrbit ? 'bg-[#06B6D4] animate-pulse' : 'bg-[#4B5563]'" />
+        Auto-Orbit: {{ autoOrbit ? 'On' : 'Off' }}
+      </button>
+    </div>
+
+    <!-- Edge Distance Labels (Active Connection + Selected Node) -->
+    <div class="absolute inset-0 pointer-events-none overflow-hidden">
+      <div
+        v-for="lbl in edgeLabels"
+        :key="lbl.id"
+        class="absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded bg-[#111827]/95 border text-[11px] font-mono font-semibold whitespace-nowrap shadow"
+        :class="lbl.isSelected ? 'border-[#06B6D4] text-[#06B6D4]' : 'border-[#10B981] text-[#10B981]'"
+        :style="{ left: lbl.x + 'px', top: lbl.y + 'px' }"
+      >
+        {{ lbl.distance }} m
       </div>
     </div>
 
     <!-- Tooltip -->
     <div
       v-if="tooltipData"
-      class="absolute pointer-events-none glass-card px-3 py-2 text-xs z-50"
+      class="absolute pointer-events-none bg-[#111827] border border-[#374151] rounded-lg px-3 py-2 text-xs z-50 shadow-lg"
       :style="{ left: tooltipData.x + 'px', top: tooltipData.y + 'px', transform: 'translate(-50%, -120%)' }"
     >
-      <div class="font-semibold text-white">{{ tooltipData.label }}</div>
-      <div class="text-white/40 font-mono">{{ tooltipData.distance }}m · {{ tooltipData.signal }}dBm</div>
+      <div class="font-semibold text-[#F9FAFB]">{{ tooltipData.label }}</div>
+      <div class="text-[#9CA3AF] font-mono">{{ tooltipData.distance }}m · {{ tooltipData.signal }} dBm</div>
     </div>
   </div>
 </template>
@@ -60,7 +77,7 @@ import {
   SphereGeometry, MeshPhongMaterial, Mesh,
   AmbientLight, PointLight, DirectionalLight,
   BufferGeometry, LineBasicMaterial, Line,
-  Raycaster, Vector2,
+  Raycaster, Vector2, Vector3,
   Color, Group, DoubleSide,
   Float32BufferAttribute,
   AdditiveBlending,
@@ -76,6 +93,7 @@ const props = defineProps<{
   nodes: any[]
   edges: any[]
   isScanning: boolean
+  selectedId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -86,6 +104,15 @@ const emit = defineEmits<{
 const containerRef = ref<HTMLDivElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const tooltipData = ref<{ x: number; y: number; label: string; distance: string; signal: number } | null>(null)
+const edgeLabels = ref<Array<{ id: string; x: number; y: number; distance: string; isSelected: boolean }>>([])
+const autoOrbit = ref(false)
+
+function toggleAutoOrbit() {
+  autoOrbit.value = !autoOrbit.value
+  if (controls) {
+    controls.autoRotate = autoOrbit.value
+  }
+}
 
 let scene: Scene
 let camera: PerspectiveCamera
@@ -112,9 +139,9 @@ function initScene() {
   // Scene
   scene = new Scene()
 
-  // Camera
+  // Camera (top-down 360° radial view on initial render)
   camera = new PerspectiveCamera(60, width / height, 0.1, 2000)
-  camera.position.set(0, 150, 250)
+  camera.position.set(0, 250, 1)
   camera.lookAt(0, 0, 0)
 
   // Renderer
@@ -125,7 +152,7 @@ function initScene() {
   })
   renderer.setSize(width, height)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.setClearColor(0x050510, 0.3)
+  renderer.setClearColor(0x0b0f17, 1)
 
   // Controls
   controls = new OrbitControls(camera, renderer.domElement)
@@ -134,18 +161,18 @@ function initScene() {
   controls.minDistance = 50
   controls.maxDistance = 500
   controls.maxPolarAngle = Math.PI / 2.2
-  controls.autoRotate = true
+  controls.autoRotate = autoOrbit.value
   controls.autoRotateSpeed = 0.3
 
   // Lights
-  const ambientLight = new AmbientLight(0x334466, 0.4)
+  const ambientLight = new AmbientLight(0xffffff, 0.85)
   scene.add(ambientLight)
 
-  const pointLight = new PointLight(0x00f5ff, 1.5, 500)
-  pointLight.position.set(0, 100, 0)
+  const pointLight = new PointLight(0xffffff, 1.0, 500)
+  pointLight.position.set(0, 120, 0)
   scene.add(pointLight)
 
-  const dirLight = new DirectionalLight(0x0088ff, 0.5)
+  const dirLight = new DirectionalLight(0xffffff, 0.7)
   dirLight.position.set(50, 100, 50)
   scene.add(dirLight)
 
@@ -162,7 +189,6 @@ function initScene() {
   // Create radar rings (ground plane)
   createRadarRings()
   createParticles()
-  createSweepLine()
 
   // Raycaster
   raycaster = new Raycaster()
@@ -176,14 +202,13 @@ function initScene() {
 
 function createRadarRings() {
   const scales = [10, 25, 50, 100, 150]
-  const colors = [0x00f5ff, 0x00f5ff, 0x0088ff, 0x8b5cf6, 0x8b5cf6]
 
   scales.forEach((scale, i) => {
-    const ringGeo = new TorusGeometry(scale, 0.15, 8, 64)
+    const ringGeo = new TorusGeometry(scale, 0.25, 8, 64)
     const ringMat = new MeshBasicMaterial({
-      color: colors[i],
+      color: 0x374151,
       transparent: true,
-      opacity: 0.08 - i * 0.012,
+      opacity: 0.45 - i * 0.05,
       side: DoubleSide,
     })
     const ring = new Mesh(ringGeo, ringMat)
@@ -201,28 +226,27 @@ function createRadarRings() {
       Math.cos(angle) * 150, -5, Math.sin(angle) * 150,
     ])
     geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
-    const mat = new LineBasicMaterial({ color: 0x00f5ff, transparent: true, opacity: 0.03 })
+    const mat = new LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.5 })
     const line = new Line(geo, mat)
     ringGroup.add(line)
   }
 }
 
 function createParticles() {
-  const count = 600
+  const count = 150
   const positions = new Float32Array(count * 3)
   for (let i = 0; i < count; i++) {
     positions[i * 3] = (Math.random() - 0.5) * 400
-    positions[i * 3 + 1] = Math.random() * 150
+    positions[i * 3 + 1] = Math.random() * 120
     positions[i * 3 + 2] = (Math.random() - 0.5) * 400
   }
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
   const mat = new PointsMaterial({
-    color: 0x00f5ff,
-    size: 0.8,
+    color: 0x374151,
+    size: 1.0,
     transparent: true,
-    opacity: 0.15,
-    blending: AdditiveBlending,
+    opacity: 0.25,
   })
   const particles = new Points(geo, mat)
   particleGroup.add(particles)
@@ -233,9 +257,9 @@ function createSweepLine() {
   const positions = new Float32Array([0, -4.5, 0, 150, -4.5, 0])
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
   const mat = new LineBasicMaterial({
-    color: 0x00f5ff,
+    color: 0x06b6d4,
     transparent: true,
-    opacity: 0.15,
+    opacity: 0.65,
   })
   sweepLine = new Line(geo, mat)
   ringGroup.add(sweepLine)
@@ -323,10 +347,22 @@ function updateNodes() {
     meshMap.set(node.id, mesh)
   })
 
-  // Create edge lines for connections
+  // Create edge lines for active connection + selected node
+  const drawnTargets = new Set<string>()
+  const edgeTargets: Array<{ targetId: string; color: number; isSelected: boolean }> = []
+
   props.edges.forEach((edge) => {
-    const sourceMesh = meshMap.get(edge.source)
-    const targetMesh = meshMap.get(edge.target)
+    drawnTargets.add(edge.target)
+    edgeTargets.push({ targetId: edge.target, color: 0x10b981, isSelected: false })
+  })
+
+  if (props.selectedId && !drawnTargets.has(props.selectedId)) {
+    edgeTargets.push({ targetId: props.selectedId, color: 0x06b6d4, isSelected: true })
+  }
+
+  edgeTargets.forEach(({ targetId, color }) => {
+    const sourceMesh = meshMap.get('device')
+    const targetMesh = meshMap.get(targetId)
     if (!sourceMesh || !targetMesh) return
 
     const geo = new BufferGeometry()
@@ -337,36 +373,61 @@ function updateNodes() {
     geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
 
     const mat = new LineBasicMaterial({
-      color: 0x00ff88,
+      color,
       transparent: true,
-      opacity: 0.4 * edge.strength,
+      opacity: 0.85,
       linewidth: 2,
     })
     const line = new Line(geo, mat)
     edgeGroup.add(line)
-
-    // Data flow dot at midpoint
-    const midX = (sourceMesh.position.x + targetMesh.position.x) / 2
-    const midY = (sourceMesh.position.y + targetMesh.position.y) / 2
-    const midZ = (sourceMesh.position.z + targetMesh.position.z) / 2
-
-    const dotGeo = new SphereGeometry(1, 8, 8)
-    const dotMat = new MeshBasicMaterial({
-      color: 0x00ff88,
-      transparent: true,
-      opacity: 0.6,
-      blending: AdditiveBlending,
-    })
-    const dot = new Mesh(dotGeo, dotMat)
-    dot.position.set(midX, midY, midZ)
-    dot.userData.isFlowDot = true
-    edgeGroup.add(dot)
   })
 }
 
 function animate() {
   animationId = requestAnimationFrame(animate)
   time += 0.01
+
+  // Update projected 2D edge distance labels
+  if (containerRef.value && camera && meshMap.size > 0) {
+    const width = containerRef.value.clientWidth
+    const height = containerRef.value.clientHeight
+    const sourceMesh = meshMap.get('device')
+    const labels: Array<{ id: string; x: number; y: number; distance: string; isSelected: boolean }> = []
+
+    if (sourceMesh) {
+      const targets: Array<{ id: string; isSelected: boolean }> = props.edges.map(e => ({
+        id: e.target,
+        isSelected: false,
+      }))
+      if (props.selectedId && !targets.some(t => t.id === props.selectedId)) {
+        targets.push({ id: props.selectedId, isSelected: true })
+      }
+
+      targets.forEach(({ id, isSelected }) => {
+        const targetMesh = meshMap.get(id)
+        const node = props.nodes.find(n => n.id === id)
+        if (!targetMesh || !node || node.distance === null || node.distance === undefined) return
+
+        const mid = new Vector3(
+          (sourceMesh.position.x + targetMesh.position.x) / 2,
+          (sourceMesh.position.y + targetMesh.position.y) / 2,
+          (sourceMesh.position.z + targetMesh.position.z) / 2
+        )
+        mid.project(camera)
+
+        if (mid.z < 1) {
+          labels.push({
+            id,
+            x: (mid.x * 0.5 + 0.5) * width,
+            y: (-mid.y * 0.5 + 0.5) * height,
+            distance: String(node.distance),
+            isSelected,
+          })
+        }
+      })
+    }
+    edgeLabels.value = labels
+  }
 
   // Rotate sweep line during scanning
   if (sweepLine && props.isScanning) {
@@ -464,7 +525,7 @@ function onResize() {
   renderer.setSize(width, height)
 }
 
-watch(() => props.nodes, () => {
+watch(() => [props.nodes, props.edges, props.selectedId], () => {
   if (scene) updateNodes()
 }, { deep: true })
 

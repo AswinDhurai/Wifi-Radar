@@ -5,16 +5,15 @@
       <div
         v-for="band in bandData"
         :key="band.name"
-        class="bg-white/[0.02] rounded-xl p-4 border border-white/5 text-center"
+        class="rounded-lg p-4 bg-[#161F30] border border-[#1F2937] text-center"
       >
-        <div class="text-2xl font-bold font-mono" :style="{ color: band.color }">{{ band.count }}</div>
-        <div class="text-xs text-white/40 mt-1">{{ band.name }}</div>
-        <div class="mt-2 w-full h-1 rounded-full bg-white/5 overflow-hidden">
+        <div class="text-2xl font-bold font-mono text-[#F9FAFB]">{{ band.count }}</div>
+        <div class="text-xs font-medium text-[#9CA3AF] mt-1">{{ band.name }}</div>
+        <div class="mt-2.5 w-full h-1.5 rounded-full bg-[#1F2937] overflow-hidden">
           <div
-            class="h-full rounded-full transition-all duration-700"
+            class="h-full bg-[#06B6D4] transition-all duration-700"
             :style="{
               width: totalNetworks > 0 ? (band.count / totalNetworks * 100) + '%' : '0%',
-              background: band.color,
             }"
           />
         </div>
@@ -23,45 +22,37 @@
 
     <!-- Distance visualization -->
     <div v-if="networks.length > 0" class="relative">
-      <div class="text-xs text-white/30 font-mono mb-4 uppercase tracking-widest">Distance Map (meters)</div>
+      <div class="text-xs text-[#9CA3AF] font-mono mb-3 uppercase tracking-wider">Radial Distance Map (meters)</div>
 
       <!-- Horizontal distance bars -->
       <div class="space-y-2">
         <div
           v-for="network in sortedByDistance"
           :key="network.bssid"
-          class="flex items-center gap-3 group"
+          class="flex items-center gap-3"
         >
-          <span class="text-xs text-white/40 font-mono w-24 truncate text-right flex-shrink-0">
+          <span class="text-xs text-[#9CA3AF] font-mono w-28 truncate text-right flex-shrink-0">
             {{ network.ssid || 'Hidden' }}
           </span>
-          <div class="flex-1 h-6 rounded-lg bg-white/[0.02] overflow-hidden relative">
+          <div class="flex-1 h-6 rounded bg-[#161F30] border border-[#1F2937] overflow-hidden relative">
             <div
-              class="h-full rounded-lg flex items-center px-2 transition-all duration-1000 ease-out"
+              class="h-full flex items-center px-2 transition-all duration-700 ease-out"
               :style="{
-                width: Math.max(8, (network.distance / maxDistance * 100)) + '%',
-                background: `linear-gradient(90deg, ${network.color}30, ${network.color}10)`,
-                borderRight: `2px solid ${network.color}`,
+                width: Math.max(8, ((network.distance ?? 0) / maxDistance * 100)) + '%',
+                background: network.connected ? 'rgba(16, 185, 129, 0.25)' : 'rgba(6, 182, 212, 0.2)',
+                borderRight: `2px solid ${network.connected ? '#10B981' : '#06B6D4'}`
               }"
             >
-              <span
-                class="text-[10px] font-mono font-bold whitespace-nowrap"
-                :style="{ color: network.color }"
-              >
-                {{ network.distance }} m
+              <span class="text-[11px] font-mono font-semibold text-[#F9FAFB] whitespace-nowrap">
+                {{ network.distance ?? '--' }} m
               </span>
-            </div>
-
-            <!-- Connected indicator -->
-            <div v-if="network.connected" class="absolute right-2 top-1/2 -translate-y-1/2">
-              <div class="w-1.5 h-1.5 rounded-full bg-neon-green animate-pulse" />
             </div>
           </div>
         </div>
       </div>
 
       <!-- Scale -->
-      <div class="flex items-center justify-between mt-3 text-[10px] text-white/15 font-mono">
+      <div class="flex items-center justify-between mt-3 text-[11px] text-[#6B7280] font-mono">
         <span>0 m</span>
         <span>{{ Math.round(maxDistance / 4) }} m</span>
         <span>{{ Math.round(maxDistance / 2) }} m</span>
@@ -70,7 +61,7 @@
       </div>
     </div>
 
-    <div v-else class="text-center py-8 text-white/20 text-sm">
+    <div v-else class="text-center py-8 text-[#6B7280] text-sm">
       No networks to display
     </div>
   </div>
