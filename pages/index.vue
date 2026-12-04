@@ -98,6 +98,13 @@
 
     <!-- Main Content -->
     <main class="max-w-[1600px] mx-auto px-6 py-6 space-y-6">
+      <!-- Cloud Demo Mode Banner -->
+      <div v-if="isDemoMode" class="tel-card p-3.5 border-[#06B6D4]/40 bg-[#06B6D4]/10 flex items-center justify-between gap-3">
+        <span class="text-xs font-mono text-[#06B6D4]">
+          Cloud Demo Mode — showing simulated Wi-Fi networks. Run locally on Windows (<code class="underline">npm run dev</code>) for live hardware scanning.
+        </span>
+      </div>
+
       <!-- Error banner -->
       <div v-if="error" class="tel-card p-3.5 border-[#EF4444]/40 bg-[#EF4444]/10 flex items-center gap-3">
         <span class="text-xs font-mono text-[#EF4444]">{{ error }}</span>
@@ -293,6 +300,12 @@ const {
   environment,
   scan,
 } = useWifiScanner()
+
+const isDemoMode = computed(() =>
+  typeof window !== 'undefined' &&
+  window.location.hostname !== 'localhost' &&
+  window.location.hostname !== '127.0.0.1'
+)
 
 const { nodes, edges, updateGraph, selectNode, hoverNode } = useThreeGraph()
 
